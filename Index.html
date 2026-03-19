@@ -1,11 +1,237 @@
 <!DOCTYPE html>
-
 <html>
-   <head>
-<meta name="viewport" content="width=device-width, initial-scale=1">
-      <base target="_top">
-   </head>
-   <body>
-      <iframe style="position: absolute;top: 0;left: 0;width: 100%;height: 100%;border: 0;" src="https://script.google.com/macros/s/AKfycbyTb2T5HrVEJTmeCtzYcfu4rfUTFq0i9UTuBhOLLigaCNDFr8MfD5aXpR-xVyEPrtYqCg/exec"></iframe>
-   </body>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; }
+
+    body {
+      font-family: 'Inter', sans-serif;
+      background: #f9fafb;
+      color: #111827;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      min-height: 100vh;
+      margin: 0;
+      padding: 40px 20px;
+    }
+
+    h1 {
+      font-size: 1.8rem;
+      margin-bottom: 20px;
+      color: #1f2937;
+    }
+
+    .search-box {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 30px;
+    }
+
+    input {
+      padding: 10px 14px;
+      border: 1px solid #d1d5db;
+      border-radius: 10px;
+      font-size: 1rem;
+      font-family: 'Inter', sans-serif;
+      min-width: 240px;
+      transition: border 0.2s;
+    }
+
+    input:focus {
+      outline: none;
+      border-color: #2563eb;
+    }
+
+    button {
+      padding: 10px 20px;
+      border: none;
+      background-color: #2563eb;
+      color: white;
+      border-radius: 10px;
+      cursor: pointer;
+      font-family: 'Inter', sans-serif;
+      font-size: 1rem;
+      transition: background-color 0.2s;
+    }
+
+    button:hover { background-color: #1e40af; }
+
+    #result {
+      display: flex;
+      justify-content: center;
+      width: 100%;
+    }
+
+    table {
+      border-collapse: collapse;
+      background: white;
+      border-radius: 12px;
+      box-shadow: 0 4px 10px rgba(0,0,0,0.05);
+      overflow: hidden;
+      width: 100%;
+      max-width: 600px;
+      margin-top: 10px;
+    }
+
+    td {
+      border-bottom: 1px solid #e5e7eb;
+      padding: 12px 16px;
+      text-align: center;
+      vertical-align: middle;
+      font-family: 'Inter', sans-serif;
+    }
+
+    td:first-child {
+      font-weight: 600;
+      background: #f3f4f6;
+      width: 50%;
+      text-align: left;
+      white-space: normal;
+      line-height: 1.4;
+    }
+
+    tr:last-child td { border-bottom: none; }
+
+    .error {
+      color: #dc2626;
+      font-weight: 500;
+      margin-top: 10px;
+      font-family: 'Inter', sans-serif;
+    }
+
+    .loading {
+      margin-top: 10px;
+      color: #6b7280;
+      font-family: 'Inter', sans-serif;
+    }
+
+    .subtext {
+      display: block;
+      font-weight: 400;
+      color: #6b7280;
+      font-size: 0.9rem;
+    }
+  </style>
+</head>
+<body>
+
+  <h1>สถิติเวรในรอบเดือน</h1>
+  <div class="search-box">
+    <input type="text" id="nameInput"
+           placeholder="กรอกชื่อที่ต้องการค้นหา..."
+           onkeydown="if(event.key==='Enter') searchData()">
+    <button onclick="searchData()">ค้นหา</button>
+  </div>
+  <div id="result"></div>
+
+  <script>
+    var SHEET_ID   = '19jyKjeTzRHKyB5hK2tk4DO3cXjT9Nw5yFJtub1SDakU';
+    var SHEET_NAME = 'TEST';
+    var API_KEY    = 'AIzaSyATdMkOHxZdzHndZluBkMpU7P_tXJdJSSk'; // ← ใส่ key จริงตรงนี้
+
+    var cachedData = null; // cache ข้อมูลไว้ ไม่ต้อง fetch ซ้ำทุกครั้งที่ค้นหา
+
+    // ✅ โหลดข้อมูลทั้งหมดจาก Sheet ครั้งเดียวตอนเปิดหน้า
+    async function loadData() {
+      var url = 'https://sheets.googleapis.com/v4/spreadsheets/' + SHEET_ID
+        + '/values/' + encodeURIComponent(SHEET_NAME)
+        + '?key=' + API_KEY;
+
+      var res  = await fetch(url);
+      var json = await res.json();
+
+      if (json.error) throw new Error(json.error.message);
+      return json.values || [];
+    }
+
+    function formatNumber(value) {
+      if (value !== '' && value !== null && value !== undefined && !isNaN(value)) {
+        return Number(value).toLocaleString('en-US');
+      }
+      return value;
+    }
+
+    function formatHeader(text) {
+      if (!text) return '';
+      return text.replace(/\s*\(([^)]+)\)/g, '<span class="subtext">($1)</span>');
+    }
+
+    async function searchData() {
+      var name      = document.getElementById('nameInput').value.trim();
+      var resultDiv = document.getElementById('result');
+      resultDiv.innerHTML = '';
+
+      if (!name) {
+        resultDiv.innerHTML = '<p class="error">⚠️ กรุณากรอกชื่อก่อนค้นหา</p>';
+        return;
+      }
+
+      resultDiv.innerHTML = '<p class="loading">⏳ กำลังค้นหา...</p>';
+
+      try {
+        // โหลดข้อมูลครั้งแรก หลังจากนั้นใช้ cache
+        if (!cachedData) {
+          cachedData = await loadData();
+        }
+
+        var data      = cachedData;
+        var headers   = data[0] || [];
+        var nameIndex = headers.indexOf('ชื่อ');
+
+        if (nameIndex === -1) {
+          resultDiv.innerHTML = '<p class="error">❌ ไม่พบคอลัมน์ "ชื่อ" ในชีท</p>';
+          return;
+        }
+
+        // ค้นหาแถวที่ตรงกับชื่อ
+        var found = null;
+        for (var i = 1; i < data.length; i++) {
+          if (String(data[i][nameIndex] || '').trim() === name) {
+            found = data[i];
+            break;
+          }
+        }
+
+        if (!found) {
+          resultDiv.innerHTML = '<p class="error">❌ ไม่พบข้อมูลของ "' + name + '"</p>';
+          return;
+        }
+
+        // สร้าง result array เหมือน GAS เดิม
+        var result = [];
+        for (var j = 0; j < headers.length; j++) {
+          result.push([headers[j], found[j] || '']);
+        }
+
+        // กรองเฉพาะที่มีค่า
+        var filtered = result.filter(function(row) {
+          return row[1] !== '' && row[1] !== null && row[1] !== undefined;
+        });
+
+        if (filtered.length === 0) {
+          resultDiv.innerHTML = '<p class="error">ไม่พบข้อมูลที่มีค่า</p>';
+          return;
+        }
+
+        var rows = filtered.map(function(row) {
+          return '<tr><td>' + formatHeader(row[0]) + '</td><td>' + formatNumber(row[1]) + '</td></tr>';
+        }).join('');
+
+        resultDiv.innerHTML = '<table>' + rows + '</table>';
+
+      } catch(e) {
+        resultDiv.innerHTML = '<p class="error">❌ โหลดไม่สำเร็จ: ' + e.message + '</p>';
+      }
+    }
+
+    // โหลดข้อมูลล่วงหน้าตอนเปิดหน้า
+    loadData().then(function(data) { cachedData = data; }).catch(function() {});
+  </script>
+
+</body>
 </html>
